@@ -1,66 +1,62 @@
-# Vishwakarma CZ + Nano-Bytes File Engine (Linux C++17)
+Vishwakarma CZ + Nano-Bytes Engine (Raspberry Pi & Linux C++17)
 
+Standalone C++17 reference engine optimized for Raspberry Pi (ARM64/ARMv7) and Linux edge environments. Focused on low CPU load, fast read/write throughput, and deterministic state routing (--normal-stream), with an optional compact mode (--secret-pack) for sensitive payloads.
 
-Standalone Linux-compatible C++17 reference prototype for `.cz` file packing, restoration (`--pack`, `--unpack`), deterministic `Nano-Bytes`, and `vcore` / `vme::Runtime` evaluation.
+Requirements
 
-## Requirements
-- Linux (Ubuntu / Debian / Fedora / Arch, or Google Colab / cloud Linux shell)
-- `g++` with C++17 support (`build-essential`)
-- `python3` and `sha256sum` (used by `test_run.sh` for sample generation and hash checks)
+Raspberry Pi OS (64-bit or 32-bit) / Debian / Ubuntu Linux
 
-### Ubuntu / Debian Setup
-```bash
+g++ with C++17 support (build-essential)
+
+python3 and sha256sum (for sample file generation and bit-for-bit integrity checks)
+
+Raspberry Pi / Debian Setup
+
 sudo apt update
-sudo apt install -y build-essential
-
-
-chmod +x build.sh run_test.sh
-./build.sh vishwakarma_cz_file_engine.cpp ./vishwakarma_cz_engine
-./run_test.sh ./vishwakarma_cz_engine "/path/to/your_file" ./cz_test_out
-
+sudo apt install -y build-essential python3 coreutils
 
 
 Build
-Give executable permissions to the scripts and compile the C++17 binary:
+
+Compile the C++17 binary directly on Raspberry Pi:
+
+g++ -std=c++17 -O3 -Wall -Wextra vishwakarma_pi_engine.cpp -o vishwakarma_pi_engine
+
+
+(Optional — if using build/test helper scripts)
 
 chmod +x build.sh run_test.sh
-./build.sh vishwakarma_cz_file_engine.cpp ./vishwakarma_cz_engine
-./run_test.sh ./vishwakarma_cz_engine "/path/to/your_file" ./cz_test_out
+./build.sh vishwakarma_pi_engine.cpp ./vishwakarma_pi_engine
 
 
+Quick Start & Benchmarking
 
-2. Test on Your Own File (e.g., 300 MB or ANY FILE )
+1. Normal Low-Load Mode (Fast Read/Write + CZ State Stream)
 
-./test_run.sh ./vishwakarma_cz_engine /path/to/your_file.mp4
+Ideal for large media, sensor feeds, and general high-throughput data without high processor strain:
 
-
-
-
-Manual CLI Commands
-Pack a File to .cz
+./vishwakarma_pi_engine --normal-stream input_file.bin out_normal.bin
+sha256sum input_file.bin out_normal.bin
 
 
-./vishwakarma_cz_engine --pack input_file.bin output_file.cz
-ls -lh input_file.bin output_file.cz
+2. Secret / Compact Mode (Reversible Size Reduction Check)
+
+Ideal for sensitive/structured files where reducing disk/transmission footprint is beneficial:
+
+./vishwakarma_pi_engine --secret-pack secret_file.bin out_secret.czs
+ls -lh secret_file.bin out_secret.czs
 
 
-Unpack / Restore .cz & Verify SHA-256
-Bash
+3. Test on Your Own File (e.g., 300 MB or 1 GB Media / Binary File)
+
+Measure exact wall time, system load (user/sys CPU), and memory (Max RSS) on Raspberry Pi:
+
+/usr/bin/time -v ./vishwakarma_pi_engine --normal-stream /path/to/your_file.mp4 ./out_normal.mp4
+sha256sum /path/to/your_file.mp4 ./out_normal.mp4
 
 
-./vishwakarma_cz_engine --unpack output_file.cz restored_file.bin
-sha256sum input_file.bin restored_file.bin
-
-
-
-
-Read Deterministic Nano-Bytes
-
-
-./vishwakarma_cz_engine --nano-read 0 64
-
-
-
+(If /usr/bin/time is not installed, run sudo apt install -y time or use built-in time)
 
 Evaluation Note
-Provided for temporary technical evaluation in a Linux environment. Please share actual output sizes, execution time, and SHA-256 verification results after testing.
+
+Provided for technical evaluation on Raspberry Pi and Linux edge hardware. Please share actual elapsed time (ms), CPU load (user/sys), peak memory (Max RSS), throughput (MB/s), and SHA-256 verification results after testing.
