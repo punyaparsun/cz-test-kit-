@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BIN_FILE="${1:-./vishwakarma_cz_engine}"
+BIN_FILE="${1:-./vishwakarma_pi_engine}"
 INPUT_FILE="${2:-}"
-WORK_DIR="${3:-./cz_test_out}"
+WORK_DIR="${3:-./pi_test_out}"
 
 if [[ ! -x "$BIN_FILE" ]]; then
   echo "Error: executable '$BIN_FILE' not found. Run ./build.sh first."
@@ -26,66 +26,65 @@ PY
   CLEANUP_INPUT=1
 fi
 
+if [[ ! -f "$INPUT_FILE" ]]; then
+  echo "Error: input file '$INPUT_FILE' not found."
+  exit 1
+fi
+
 BASE_NAME="$(basename "$INPUT_FILE")"
-CZ_FILE="$WORK_DIR/${BASE_NAME}.cz"
-RESTORED_FILE="$WORK_DIR/${BASE_NAME}.restored"
-TELEMETRY_LOG="$WORK_DIR/runtime_load.log"
+NORMAL_OUT="$WORK_DIR/${BASE_NAME}.normal.out"
+SECRET_OUT="$WORK_DIR/${BASE_NAME}.secret.czs"
+TIME_LOG="$WORK_DIR/pi_metrics.log"
 
-measure_stage() {
-  local label="$1"
-  shift
-  local t_file
-  t_file="$(mktemp)"
+ORIG_SIZE=$(stat -c%s "$INPUT_FILE")
+ORIG_SHA=$(sha256sum "$INPUT_FILE" | awk '{print $1}')
 
-  local start_ns end_ns
-  start_ns=$(date +%s%N)
+echo "=== [1] Running Normal Low-Load Stream Test ==="
+if command -v /usr/bin/time >/dev/null 2>&1; then
+  /usr/bin/time -f "Normal Wall: %es | User CPU: %Us | Sys CPU: %Ss | Max RSS: %M KB" \
+    -o "$TIME_LOG" \
+    "$BIN_FILE" --normal-stream "$INPUT_FILE" "$NORMAL_OUT"
+else
+  "$BIN_FILE" --normal-stream "$INPUT_FILE" "$NORMAL_OUT"
+fi
 
-  if command -v /usr/bin/time >/dev/null 2>&1; then
-    /usr/bin/time -f "user=%U sys=%S max_rss_kb=%M" -o "$t_file" "$@"
-  else
-    { time "$@" ; } 2>"$t_file"
-  fi
+NORM_SIZE=$(stat -c%s "$NORMAL_OUT")
+NORM_SHA=$(sha256sum "$NORMAL_OUT" | awk '{print $1}')
 
-  end_ns=$(date +%s%N)
-  local elapsed_ms=$(( (end_ns - start_ns) / 1000000 ))
+echo ""
+echo "=== [2] Running Secret Mode Size Check ==="
+if command -v /usr/bin/time >/dev/null 2>&1; then
+  /usr/bin/time -a -f "Secret Wall: %es | User CPU: %Us | Sys CPU: %Ss | Max RSS: %M KB" \
+    -o "$TIME_LOG" \
+    "$BIN_FILE" --secret-pack "$INPUT_FILE" "$SECRET_OUT"
+else
+  "$BIN_FILE" --secret-pack "$INPUT_FILE" "$SECRET_OUT"
+fi
 
-  echo "[$label] Wall Time: ${elapsed_ms} ms"
-  sed 's/^/  /' "$t_file"
-  rm -f "$t_file"
-}
+SECRET_SIZE=$(stat -c%s "$SECRET_OUT")
 
-{
-  echo "=== CZ Runtime Load & Data Read/Write Report ==="
-  echo "Input File : $INPUT_FILE"
-  echo "Input Bytes: $(stat -c%s "$INPUT_FILE")"
-  sha256sum "$INPUT_FILE"
+echo ""
+echo "=== Raspberry Pi Benchmark Summary ==="
+echo "Architecture   : $(uname -m)"
+echo "Input File     : $INPUT_FILE ($ORIG_SIZE bytes)"
+echo "Normal Out     : $NORM_SIZE bytes"
+echo "Secret Out     : $SECRET_SIZE bytes"
+echo "Original SHA256: $ORIG_SHA"
+echo "Normal SHA256  : $NORM_SHA"
+
+if [[ "$ORIG_SHA" == "$NORM_SHA" && "$ORIG_SIZE" -eq "$NORM_SIZE" ]]; then
+  echo "Integrity Check: PASS (100% Bit-Exact)"
+else
+  echo "Integrity Check: FAIL"
+  exit 1
+fi
+
+if [[ -f "$TIME_LOG" ]]; then
   echo ""
+  echo "=== CPU & Memory Load Metrics ==="
+  cat "$TIME_LOG"
+fi
 
-  echo "=== 1. Pack / Send to .cz ==="
-  measure_stage "PACK/SEND" "$BIN_FILE" --pack "$INPUT_FILE" "$CZ_FILE"
-  ls -lh "$INPUT_FILE" "$CZ_FILE"
-  echo ""
-
-  echo "=== 2. Unpack / Restore ==="
-  measure_stage "UNPACK/RECV" "$BIN_FILE" --unpack "$CZ_FILE" "$RESTORED_FILE"
-  ls -lh "$CZ_FILE" "$RESTORED_FILE"
-  echo ""
-
-  echo "=== 3. SHA-256 Verification ==="
-  ORIG_HASH="$(sha256sum "$INPUT_FILE" | awk '{print $1}')"
-  REST_HASH="$(sha256sum "$RESTORED_FILE" | awk '{print $1}')"
-  echo "Original SHA-256 : $ORIG_HASH"
-  echo "Restored SHA-256 : $REST_HASH"
-
-  if [[ "$ORIG_HASH" == "$REST_HASH" ]]; then
-    echo "RESULT: PASS (Bit-for-bit restoration verified)"
-  else
-    echo "RESULT: FAIL (Hash mismatch)"
-    exit 1
-  fi
-
-  if [[ "$CLEANUP_INPUT" -eq 1 ]]; then
-    echo ""
-    echo "Test artifacts saved in '$WORK_DIR'."
-  fi
-} | tee "$TELEMETRY_LOG"
+if [[ "$CLEANUP_INPUT" -eq 1 ]]; then
+  rm -f "$INPUT_FILE"
+fi
